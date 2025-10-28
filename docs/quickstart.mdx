@@ -1,0 +1,204 @@
+---
+title: 'Quickstart'
+description: 'Get MailFort up and running in under 5 minutes'
+---
+
+## Prerequisites
+
+Before you begin, make sure you have:
+
+- **Docker** and **Docker Compose** installed
+- **Brevo API key** ([Get one free](https://app.brevo.com/settings/keys/api))
+- **Git** (to clone the repository)
+
+## Installation
+
+<Steps>
+  <Step title="Clone the Repository">
+    ```bash
+    git clone https://github.com/yourorg/mailfort.git
+    cd mailfort
+    ```
+  </Step>
+
+  <Step title="Configure Environment Variables">
+    Copy the example environment file and add your Brevo API key:
+
+    ```bash
+    cp .env.example .env
+    ```
+
+    Edit `.env` and set your credentials:
+
+    ```env
+    # Brevo API Configuration
+    BREVO_API_KEY=your_actual_brevo_api_key_here
+    BREVO_SENDER_EMAIL=noreply@yourdomain.com
+    BREVO_SENDER_NAME=Your App Name
+    ```
+
+    <Note>
+      Get your Brevo API key from [https://app.brevo.com/settings/keys/api](https://app.brevo.com/settings/keys/api)
+    </Note>
+  </Step>
+
+  <Step title="Start the Services">
+    Launch all Docker containers:
+
+    ```bash
+    docker-compose up -d
+    ```
+
+    This starts:
+    - **mailfort-api** on port 3001
+    - **PostgreSQL** on port 5436
+    - **Redis** on port 6380
+  </Step>
+
+  <Step title="Verify Installation">
+    Check that all services are running:
+
+    ```bash
+    docker-compose ps
+    ```
+
+    You should see all containers with status "Up" and "(healthy)".
+  </Step>
+</Steps>
+
+## Test Your Installation
+
+### 1. Health Check
+
+Verify the API is running:
+
+```bash
+curl http://localhost:3001/health
+```
+
+Expected response:
+
+```json
+{
+  "status": "ok",
+  "service": "mailfort-api",
+  "timestamp": "2025-10-27T18:20:04.433Z"
+}
+```
+
+### 2. Test Brevo Connection
+
+Verify your Brevo API key is working:
+
+```bash
+curl http://localhost:3001/api/test-connection
+```
+
+Expected response:
+
+```json
+{
+  "success": true,
+  "provider": "brevo",
+  "account_email": "your-account@example.com",
+  "daily_quota": 300,
+  "daily_used": 0,
+  "daily_remaining": 300
+}
+```
+
+<Warning>
+  If you see an error here, double-check your `BREVO_API_KEY` in the `.env` file.
+</Warning>
+
+### 3. Send Your First Email
+
+Send a test email:
+
+```bash
+curl -X POST http://localhost:3001/api/send-email \
+  -H "Content-Type: application/json" \
+  -d '{
+    "to": {
+      "email": "your-email@example.com",
+      "name": "Test Recipient"
+    },
+    "subject": "Hello from MailFort!",
+    "body_html": "<h1>Success!</h1><p>Your MailFort installation is working perfectly.</p>"
+  }'
+```
+
+Expected response:
+
+```json
+{
+  "success": true,
+  "message_id": "<unique-message-id@brevo.com>",
+  "status": "sent"
+}
+```
+
+<Check>
+  Check your inbox! You should receive the test email within seconds.
+</Check>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="API Reference" icon="code" href="/api-reference/send-email">
+    Explore all available API endpoints and parameters
+  </Card>
+  <Card title="Examples" icon="book" href="/examples">
+    View complete code examples in multiple languages
+  </Card>
+  <Card title="Webhooks" icon="webhook" href="/api-reference/webhooks">
+    Set up delivery tracking with webhooks
+  </Card>
+  <Card title="Error Handling" icon="triangle-exclamation" href="/errors">
+    Learn how to handle errors and edge cases
+  </Card>
+</CardGroup>
+
+## Common Issues
+
+<AccordionGroup>
+  <Accordion title="Port already in use">
+    If ports 3001, 5436, or 6380 are already in use, edit `docker-compose.yml` to use different ports:
+
+    ```yaml
+    ports:
+      - "3002:3001"  # Change 3001 to 3002
+    ```
+  </Accordion>
+
+  <Accordion title="Brevo API key not working">
+    Make sure:
+    1. You copied the entire API key (starts with `xkeysib-`)
+    2. The API key is active in your Brevo account
+    3. You restarted the containers after updating `.env`: `docker-compose restart`
+  </Accordion>
+
+  <Accordion title="Emails not being sent">
+    Check the API logs for errors:
+
+    ```bash
+    docker-compose logs -f mailfort-api
+    ```
+
+    Common issues:
+    - Invalid sender email (must be verified in Brevo)
+    - Daily quota exceeded (check with `/api/test-connection`)
+    - Invalid API key
+  </Accordion>
+</AccordionGroup>
+
+## What's Next?
+
+Now that MailFort is running, you can:
+
+1. **Integrate with your applications** - Use the API from any language
+2. **Set up webhooks** - Track email delivery, opens, and clicks
+3. **Monitor logs** - Check PostgreSQL for email history
+4. **Scale up** - Upgrade your Brevo plan as you grow
+
+Ready to integrate? Check out the [Send Email API Reference](/api-reference/send-email) for detailed documentation.

@@ -1,0 +1,519 @@
+version: '3.8'
+
+services:
+  # ===========================================================================
+  # 1. API Gateway (Fastify REST API)
+  # ===========================================================================
+  mailfort-api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+      target: development
+    container_name: mailfort-api
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+      # PostgreSQL (metadata)
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-mailfort_password}@postgres:5432/mailfort
+      # TimescaleDB (billing)
+      - TIMESCALE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-mailfort_password}@timescale:5432/recloud_billing
+      # Redis (cache/queue)
+      - REDIS_URL=redis://redis:6379
+      # MinIO (storage)
+      - MINIO_ENDPOINT=minio
+      - MINIO_PORT=9000
+      - MINIO_USE_SSL=false
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_BUCKET=mailfort-mailboxes
+      # Meilisearch (search)
+      - MEILISEARCH_URL=http://meilisearch:7700
+      - MEILISEARCH_KEY=${MEILI_MASTER_KEY:-masterKey}
+      # JWT
+      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-in-production}
+      - JWT_EXPIRES_IN=24h
+      # ESP Providers
+      - BREVO_API_KEY=${BREVO_API_KEY}
+      - SENDGRID_API_KEY=${SENDGRID_API_KEY}
+      - AWS_SES_ACCESS_KEY=${AWS_SES_ACCESS_KEY}
+      - AWS_SES_SECRET_KEY=${AWS_SES_SECRET_KEY}
+      - AWS_SES_REGION=${AWS_SES_REGION:-us-east-1}
+      - POSTMARK_API_KEY=${POSTMARK_API_KEY}
+      - MAILGUN_API_KEY=${MAILGUN_API_KEY}
+      - MAILGUN_DOMAIN=${MAILGUN_DOMAIN}
+    env_file:
+      - .env
+    volumes:
+      - ./api:/app
+      - /app/node_modules
+      - ./api/logs:/app/logs
+    depends_on:
+      - postgres
+      - redis
+      - timescale
+      - minio
+      - meilisearch
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================================================
+  # 2. Worker (BullMQ job processor for email sending)
+  # ===========================================================================
+  mailfort-worker:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile
+      target: development
+    container_name: mailfort-worker
+    environment:
+      - NODE_ENV=development
+      # PostgreSQL
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-mailfort_password}@postgres:5432/mailfort
+      # TimescaleDB
+      - TIMESCALE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-mailfort_password}@timescale:5432/recloud_billing
+      # Redis
+      - REDIS_URL=redis://redis:6379
+      # ESP Providers
+      - BREVO_API_KEY=${BREVO_API_KEY}
+      - SENDGRID_API_KEY=${SENDGRID_API_KEY}
+      - AWS_SES_ACCESS_KEY=${AWS_SES_ACCESS_KEY}
+      - AWS_SES_SECRET_KEY=${AWS_SES_SECRET_KEY}
+      - AWS_SES_REGION=${AWS_SES_REGION:-us-east-1}
+      - POSTMARK_API_KEY=${POSTMARK_API_KEY}
+      - MAILGUN_API_KEY=${MAILGUN_API_KEY}
+      - MAILGUN_DOMAIN=${MAILGUN_DOMAIN}
+      # Worker settings
+      - WORKER_CONCURRENCY=10
+      - WORKER_MAX_RETRIES=3
+    env_file:
+      - .env
+    volumes:
+      - ./worker:/app
+      - /app/node_modules
+      - ./worker/logs:/app/logs
+    depends_on:
+      - postgres
+      - redis
+      - timescale
+      - mailfort-api
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+
+  # ===========================================================================
+  # 3. SMTP Server (Haraka - inbound/outbound)
+  # ===========================================================================
+  mailfort-smtp:
+    build:
+      context: ./smtp
+      dockerfile: Dockerfile
+    container_name: mailfort-smtp
+    ports:
+      - "25:25"    # Public SMTP (inbound from internet)
+      - "587:587"  # Submission port (authenticated outbound)
+    environment:
+      - NODE_ENV=development
+      # PostgreSQL
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-mailfort_password}@postgres:5432/mailfort
+      # Redis
+      - REDIS_URL=redis://redis:6379
+      # Rspamd (spam filter)
+      - RSPAMD_URL=http://rspamd:11334
+      # ClamAV (virus scanner)
+      - CLAMAV_HOST=clamav
+      - CLAMAV_PORT=3310
+      # MinIO (email storage)
+      - MINIO_ENDPOINT=minio
+      - MINIO_PORT=9000
+      - MINIO_USE_SSL=false
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_BUCKET=mailfort-mailboxes
+      # Meilisearch (indexing)
+      - MEILISEARCH_URL=http://meilisearch:7700
+      - MEILISEARCH_KEY=${MEILI_MASTER_KEY:-masterKey}
+    env_file:
+      - .env
+    volumes:
+      - ./smtp/config:/app/config
+      - ./smtp/logs:/app/logs
+      - ./config/haraka:/etc/haraka
+    depends_on:
+      - postgres
+      - redis
+      - rspamd
+      - clamav
+      - minio
+      - meilisearch
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "25"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================================================
+  # 4. IMAP Server (Dovecot)
+  # ===========================================================================
+  mailfort-imap:
+    build:
+      context: ./imap
+      dockerfile: Dockerfile
+    container_name: mailfort-imap
+    ports:
+      - "143:143"  # IMAP
+      - "993:993"  # IMAPS (TLS)
+    environment:
+      # PostgreSQL (user authentication)
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-mailfort_password}@postgres:5432/mailfort
+      # MinIO (email storage)
+      - MINIO_ENDPOINT=minio
+      - MINIO_PORT=9000
+      - MINIO_USE_SSL=false
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_BUCKET=mailfort-mailboxes
+    env_file:
+      - .env
+    volumes:
+      - ./imap/config:/etc/dovecot
+      - ./config/dovecot:/config
+      - ./certs:/etc/letsencrypt:ro
+      - dovecot_data:/var/mail
+    depends_on:
+      - postgres
+      - minio
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "143"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================================================
+  # 5. Webmail UI (React SPA) - DISABLED FOR NOW
+  # ===========================================================================
+  # mailfort-webmail:
+  #   build:
+  #     context: ./webmail
+  #     dockerfile: Dockerfile
+  #   container_name: mailfort-webmail
+  #   ports:
+  #     - "8080:80"
+  #   environment:
+  #     - VITE_API_URL=http://localhost:3001
+  #     - VITE_APP_NAME=MailFort Webmail
+  #   volumes:
+  #     - ./webmail:/app
+  #     - /app/node_modules
+  #   depends_on:
+  #     - mailfort-api
+  #   networks:
+  #     - mailfort-network
+  #   restart: unless-stopped
+
+  # ===========================================================================
+  # 6. Admin UI (Vue.js SPA)
+  # ===========================================================================
+  mailfort-admin:
+    build:
+      context: ./admin
+      dockerfile: Dockerfile
+    container_name: mailfort-admin
+    ports:
+      - "8081:80"
+    environment:
+      - VITE_API_URL=http://localhost:3001
+      - VITE_APP_NAME=MailFort Admin
+    volumes:
+      - ./admin:/app
+      - /app/node_modules
+    depends_on:
+      - mailfort-api
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+
+  # ===========================================================================
+  # 7. Tenant Portal UI (Vue.js SPA)
+  # ===========================================================================
+  mailfort-tenant:
+    build:
+      context: ./tenant
+      dockerfile: Dockerfile
+    container_name: mailfort-tenant
+    ports:
+      - "8082:80"
+    environment:
+      - VITE_API_URL=http://localhost:3001
+      - VITE_APP_NAME=MailFort Tenant Portal
+    volumes:
+      - ./tenant:/app
+      - /app/node_modules
+    depends_on:
+      - mailfort-api
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+
+  # ===========================================================================
+  # 8. Spam Filter (Rspamd)
+  # ===========================================================================
+  rspamd:
+    image: rspamd/rspamd:latest
+    container_name: mailfort-rspamd
+    ports:
+      - "11334:11334"  # HTTP API
+      - "11333:11333"  # Web UI
+    environment:
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ./config/rspamd/local.d:/etc/rspamd/local.d
+      - ./config/rspamd/override.d:/etc/rspamd/override.d
+      - rspamd_data:/var/lib/rspamd
+    depends_on:
+      - redis
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11334/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================================================
+  # 9. Virus Scanner (ClamAV)
+  # ===========================================================================
+  clamav:
+    image: clamav/clamav-debian:stable
+    container_name: mailfort-clamav
+    ports:
+      - "3310:3310"  # TCP socket for scanning
+    volumes:
+      - clamav_data:/var/lib/clamav
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "clamdscan", "--ping", "1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================================================
+  # 10. PostgreSQL (Metadata - tenants, domains, mailboxes, etc.)
+  # ===========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: mailfort-postgres
+    environment:
+      - POSTGRES_DB=mailfort
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-mailfort_password}
+      - POSTGRES_INITDB_ARGS=--encoding=UTF-8 --lc-collate=en_US.UTF-8 --lc-ctype=en_US.UTF-8
+    ports:
+      - "5435:5432"  # Changed to avoid conflict with recloud-db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/postgres/init.sql:/docker-entrypoint-initdb.d/001_init.sql
+      - ./database/postgres/schema.sql:/docker-entrypoint-initdb.d/002_schema.sql
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================================================
+  # 11. TimescaleDB (Billing & Analytics time-series data)
+  # ===========================================================================
+  timescale:
+    image: timescale/timescaledb:latest-pg15
+    container_name: mailfort-timescale
+    environment:
+      - POSTGRES_DB=recloud_billing
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-mailfort_password}
+    ports:
+      - "5434:5432"  # Changed to avoid conflict with recloud-llm-db
+    volumes:
+      - timescale_data:/var/lib/postgresql/data
+      - ./database/timescale/init.sql:/docker-entrypoint-initdb.d/001_init.sql
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================================================
+  # 12. Redis (Cache, Queue, Rate Limiting)
+  # ===========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: mailfort-redis
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-mailfort_redis_password}
+    ports:
+      - "6380:6379"  # Changed to avoid conflict with other Redis instance
+    volumes:
+      - redis_data:/data
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "--no-auth-warning", "-a", "${REDIS_PASSWORD:-mailfort_redis_password}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ===========================================================================
+  # 13. MinIO (S3-Compatible Object Storage for emails)
+  # ===========================================================================
+  minio:
+    image: minio/minio:latest
+    container_name: mailfort-minio
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY:-minioadmin}
+    ports:
+      - "9002:9000"  # S3 API (changed to avoid conflict with recloud-minio)
+      - "9003:9001"  # Web Console
+    volumes:
+      - minio_data:/data
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # MinIO bucket initialization
+  minio-init:
+    image: minio/mc:latest
+    container_name: mailfort-minio-init
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      sleep 10;
+      mc alias set local http://minio:9000 ${MINIO_ACCESS_KEY:-minioadmin} ${MINIO_SECRET_KEY:-minioadmin};
+      mc mb local/mailfort-mailboxes --ignore-existing;
+      mc mb local/mailfort-attachments --ignore-existing;
+      mc mb local/mailfort-backups --ignore-existing;
+      mc policy set private local/mailfort-mailboxes;
+      mc policy set private local/mailfort-attachments;
+      mc policy set private local/mailfort-backups;
+      echo 'MinIO buckets initialized';
+      exit 0;
+      "
+    networks:
+      - mailfort-network
+
+  # ===========================================================================
+  # 14. Meilisearch (Full-Text Search for emails)
+  # ===========================================================================
+  meilisearch:
+    image: getmeili/meilisearch:v1.6
+    container_name: mailfort-meilisearch
+    environment:
+      - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:-masterKey}
+      - MEILI_ENV=development
+      - MEILI_HTTP_ADDR=0.0.0.0:7700
+    ports:
+      - "7700:7700"
+    volumes:
+      - meilisearch_data:/meili_data
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7700/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================================================
+  # 15. Caddy (Reverse Proxy + Automatic HTTPS) - DISABLED FOR NOW
+  # ===========================================================================
+  # caddy:
+  #   image: caddy:2-alpine
+  #   container_name: mailfort-caddy
+  #   ports:
+  #     - "80:80"    # HTTP
+  #     - "443:443"  # HTTPS
+  #     - "443:443/udp"  # HTTP/3
+  #   environment:
+  #     - MAILFORT_DOMAIN=${MAILFORT_DOMAIN:-mailfort.local}
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile
+  #     - ./certs:/etc/letsencrypt
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - mailfort-api
+  #     - mailfort-webmail
+  #     - mailfort-admin
+  #     - mailfort-tenant
+  #   networks:
+  #     - mailfort-network
+  #   restart: unless-stopped
+  #   healthcheck:
+  #     test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile"]
+  #     interval: 30s
+  #     timeout: 10s
+  #     retries: 3
+
+# =============================================================================
+# VOLUMES
+# =============================================================================
+volumes:
+  postgres_data:
+    driver: local
+  timescale_data:
+    driver: local
+  redis_data:
+    driver: local
+  minio_data:
+    driver: local
+  meilisearch_data:
+    driver: local
+  rspamd_data:
+    driver: local
+  clamav_data:
+    driver: local
+  dovecot_data:
+    driver: local
+  caddy_data:
+    driver: local
+  caddy_config:
+    driver: local
+
+# =============================================================================
+# NETWORKS
+# =============================================================================
+networks:
+  mailfort-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

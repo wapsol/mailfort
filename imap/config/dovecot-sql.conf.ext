@@ -1,0 +1,26 @@
+# PostgreSQL authentication for Dovecot
+
+driver = pgsql
+
+# Connection string (will be populated from environment)
+connect = host=postgres dbname=mailfort user=postgres password=mailfort_password
+
+# Password query
+password_query = \
+  SELECT email as user, password \
+  FROM mailboxes \
+  WHERE email='%u' AND status='active'
+
+# User query
+user_query = \
+  SELECT \
+    email as user, \
+    'vmail' as uid, \
+    'vmail' as gid, \
+    '/var/mail/%u' as home, \
+    'maildir:/var/mail/%u' as mail \
+  FROM mailboxes \
+  WHERE email='%u' AND status='active'
+
+# Default password scheme
+default_pass_scheme = ARGON2I

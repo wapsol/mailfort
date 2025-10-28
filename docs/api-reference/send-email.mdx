@@ -1,0 +1,473 @@
+---
+title: 'Send Email'
+api: 'POST /api/send-email'
+description: 'Send a transactional email through Brevo'
+---
+
+## Endpoint
+
+```
+POST http://localhost:3001/api/send-email
+```
+
+## Request Body
+
+<ParamField body="to" type="object" required>
+  Recipient information
+  <Expandable title="properties">
+    <ParamField body="email" type="string" required>
+      Recipient email address
+    </ParamField>
+    <ParamField body="name" type="string">
+      Recipient display name
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="subject" type="string" required>
+  Email subject line
+</ParamField>
+
+<ParamField body="body_html" type="string" required>
+  HTML email body (required if `template_id` is not provided)
+</ParamField>
+
+<ParamField body="body_text" type="string">
+  Plain text email body (optional, auto-generated from HTML if not provided)
+</ParamField>
+
+<ParamField body="from" type="object">
+  Sender information (defaults to `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME` from environment)
+  <Expandable title="properties">
+    <ParamField body="email" type="string">
+      Sender email address (must be verified in Brevo)
+    </ParamField>
+    <ParamField body="name" type="string">
+      Sender display name
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="reply_to" type="string">
+  Reply-to email address
+</ParamField>
+
+<ParamField body="tags" type="array">
+  Array of string tags for categorization (e.g., `["welcome", "onboarding"]`)
+</ParamField>
+
+<ParamField body="template_id" type="string">
+  Brevo template ID (alternative to `body_html`)
+</ParamField>
+
+<ParamField body="template_vars" type="object">
+  Template variables (used with `template_id`)
+</ParamField>
+
+## Response
+
+<ResponseField name="success" type="boolean">
+  Whether the email was sent successfully
+</ResponseField>
+
+<ResponseField name="message_id" type="string">
+  Unique message ID from Brevo (null if failed)
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Email status: `sent`, `queued`, or `failed`
+</ResponseField>
+
+<ResponseField name="error" type="object">
+  Error details (only present if `success` is `false`)
+  <Expandable title="properties">
+    <ResponseField name="code" type="string">
+      Error code
+    </ResponseField>
+    <ResponseField name="message" type="string">
+      Human-readable error message
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Examples
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST http://localhost:3001/api/send-email \
+  -H "Content-Type: application/json" \
+  -d '{
+    "to": {
+      "email": "user@example.com",
+      "name": "John Doe"
+    },
+    "subject": "Welcome to Our Platform",
+    "body_html": "<h1>Welcome!</h1><p>Thanks for signing up.</p>",
+    "body_text": "Welcome! Thanks for signing up.",
+    "reply_to": "support@example.com",
+    "tags": ["welcome", "onboarding"]
+  }'
+```
+
+```javascript Node.js
+const axios = require('axios');
+
+async function sendEmail() {
+  try {
+    const response = await axios.post('http://localhost:3001/api/send-email', {
+      to: {
+        email: 'user@example.com',
+        name: 'John Doe'
+      },
+      subject: 'Welcome to Our Platform',
+      body_html: '<h1>Welcome!</h1><p>Thanks for signing up.</p>',
+      body_text: 'Welcome! Thanks for signing up.',
+      reply_to: 'support@example.com',
+      tags: ['welcome', 'onboarding']
+    });
+
+    if (response.data.success) {
+      console.log('Email sent!', response.data.message_id);
+    } else {
+      console.error('Failed to send:', response.data.error);
+    }
+  } catch (error) {
+    console.error('Request failed:', error.message);
+  }
+}
+
+sendEmail();
+```
+
+```python Python
+import requests
+
+def send_email():
+    url = 'http://localhost:3001/api/send-email'
+    payload = {
+        'to': {
+            'email': 'user@example.com',
+            'name': 'John Doe'
+        },
+        'subject': 'Welcome to Our Platform',
+        'body_html': '<h1>Welcome!</h1><p>Thanks for signing up.</p>',
+        'body_text': 'Welcome! Thanks for signing up.',
+        'reply_to': 'support@example.com',
+        'tags': ['welcome', 'onboarding']
+    }
+
+    try:
+        response = requests.post(url, json=payload)
+        data = response.json()
+
+        if data['success']:
+            print(f"Email sent! Message ID: {data['message_id']}")
+        else:
+            print(f"Failed to send: {data['error']}")
+    except requests.exceptions.RequestException as e:
+        print(f"Request failed: {e}")
+
+send_email()
+```
+
+```php PHP
+<?php
+
+function sendEmail() {
+    $url = 'http://localhost:3001/api/send-email';
+    $data = [
+        'to' => [
+            'email' => 'user@example.com',
+            'name' => 'John Doe'
+        ],
+        'subject' => 'Welcome to Our Platform',
+        'body_html' => '<h1>Welcome!</h1><p>Thanks for signing up.</p>',
+        'body_text' => 'Welcome! Thanks for signing up.',
+        'reply_to' => 'support@example.com',
+        'tags' => ['welcome', 'onboarding']
+    ];
+
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_POST, 1);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, [
+        'Content-Type: application/json'
+    ]);
+
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    $result = json_decode($response, true);
+
+    if ($result['success']) {
+        echo "Email sent! Message ID: " . $result['message_id'];
+    } else {
+        echo "Failed to send: " . $result['error']['message'];
+    }
+}
+
+sendEmail();
+?>
+```
+
+</CodeGroup>
+
+## Response Examples
+
+### Success Response
+
+```json
+{
+  "success": true,
+  "message_id": "<202510271820.12345@smtp-relay.brevo.com>",
+  "status": "sent"
+}
+```
+
+### Error Response
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "invalid_email",
+    "message": "Invalid recipient email address"
+  },
+  "status": "failed"
+}
+```
+
+## Error Handling
+
+<CodeGroup>
+
+```javascript Node.js - With Error Handling
+const axios = require('axios');
+
+async function sendEmailWithRetry(emailData, maxRetries = 3) {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const response = await axios.post(
+        'http://localhost:3001/api/send-email',
+        emailData,
+        { timeout: 10000 } // 10 second timeout
+      );
+
+      if (response.data.success) {
+        console.log(`✅ Email sent on attempt ${attempt}`);
+        return response.data;
+      } else {
+        // Handle specific error codes
+        const errorCode = response.data.error?.code;
+
+        if (errorCode === 'invalid_email') {
+          // Don't retry for invalid emails
+          throw new Error('Invalid email address - not retrying');
+        }
+
+        if (errorCode === 'quota_exceeded') {
+          // Don't retry if quota exceeded
+          throw new Error('Daily quota exceeded');
+        }
+
+        // For other errors, retry if attempts remain
+        if (attempt < maxRetries) {
+          console.log(`⚠️  Attempt ${attempt} failed, retrying...`);
+          await new Promise(resolve => setTimeout(resolve, 1000 * attempt)); // Exponential backoff
+        } else {
+          throw new Error(`Failed after ${maxRetries} attempts: ${response.data.error.message}`);
+        }
+      }
+    } catch (error) {
+      if (attempt === maxRetries) {
+        console.error('❌ All retry attempts failed');
+        throw error;
+      }
+
+      console.log(`⚠️  Request error on attempt ${attempt}, retrying...`);
+      await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+    }
+  }
+}
+
+// Usage
+sendEmailWithRetry({
+  to: { email: 'user@example.com' },
+  subject: 'Test',
+  body_html: '<p>Test email</p>'
+})
+.then(result => console.log('Success:', result))
+.catch(error => console.error('Failed:', error.message));
+```
+
+```python Python - With Error Handling
+import requests
+import time
+
+def send_email_with_retry(email_data, max_retries=3):
+    url = 'http://localhost:3001/api/send-email'
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = requests.post(url, json=email_data, timeout=10)
+            data = response.json()
+
+            if data['success']:
+                print(f"✅ Email sent on attempt {attempt}")
+                return data
+            else:
+                error_code = data.get('error', {}).get('code')
+
+                # Don't retry for certain errors
+                if error_code == 'invalid_email':
+                    raise Exception('Invalid email address - not retrying')
+
+                if error_code == 'quota_exceeded':
+                    raise Exception('Daily quota exceeded')
+
+                # Retry for other errors
+                if attempt < max_retries:
+                    print(f"⚠️  Attempt {attempt} failed, retrying...")
+                    time.sleep(attempt)  # Exponential backoff
+                else:
+                    raise Exception(f"Failed after {max_retries} attempts: {data['error']['message']}")
+
+        except requests.exceptions.RequestException as e:
+            if attempt == max_retries:
+                print('❌ All retry attempts failed')
+                raise
+
+            print(f"⚠️  Request error on attempt {attempt}, retrying...")
+            time.sleep(attempt)
+
+# Usage
+try:
+    result = send_email_with_retry({
+        'to': {'email': 'user@example.com'},
+        'subject': 'Test',
+        'body_html': '<p>Test email</p>'
+    })
+    print('Success:', result)
+except Exception as e:
+    print('Failed:', str(e))
+```
+
+</CodeGroup>
+
+## Using Templates
+
+Send an email using a Brevo template:
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST http://localhost:3001/api/send-email \
+  -H "Content-Type: application/json" \
+  -d '{
+    "to": {
+      "email": "user@example.com",
+      "name": "John Doe"
+    },
+    "subject": "Password Reset",
+    "template_id": "1",
+    "template_vars": {
+      "username": "John",
+      "reset_link": "https://example.com/reset?token=abc123"
+    }
+  }'
+```
+
+```javascript Node.js
+await axios.post('http://localhost:3001/api/send-email', {
+  to: {
+    email: 'user@example.com',
+    name: 'John Doe'
+  },
+  subject: 'Password Reset',
+  template_id: '1',
+  template_vars: {
+    username: 'John',
+    reset_link: 'https://example.com/reset?token=abc123'
+  }
+});
+```
+
+</CodeGroup>
+
+<Note>
+  Template IDs are managed in your Brevo account. Create templates at [https://app.brevo.com/camp/template/listing](https://app.brevo.com/camp/template/listing)
+</Note>
+
+## Common Use Cases
+
+### Welcome Email
+
+```javascript
+{
+  to: { email: 'newuser@example.com', name: 'New User' },
+  subject: 'Welcome to Our Platform!',
+  body_html: '<h1>Welcome!</h1><p>We\'re excited to have you.</p>',
+  tags: ['welcome', 'onboarding']
+}
+```
+
+### Password Reset
+
+```javascript
+{
+  to: { email: 'user@example.com' },
+  subject: 'Password Reset Request',
+  template_id: '2',
+  template_vars: {
+    reset_link: 'https://example.com/reset?token=xyz789',
+    expires_in: '1 hour'
+  },
+  tags: ['password-reset', 'security']
+}
+```
+
+### Order Confirmation
+
+```javascript
+{
+  to: { email: 'customer@example.com', name: 'Customer Name' },
+  subject: 'Order Confirmation #12345',
+  body_html: '<h1>Thank you for your order!</h1><p>Order #12345</p>',
+  reply_to: 'orders@example.com',
+  tags: ['order', 'confirmation']
+}
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Always use both HTML and plain text">
+    While `body_text` is optional, providing it ensures better email client compatibility and improves deliverability.
+  </Accordion>
+
+  <Accordion title="Verify sender emails in Brevo">
+    Before using a custom `from.email`, verify the domain in your Brevo account to avoid delivery issues.
+  </Accordion>
+
+  <Accordion title="Use tags for categorization">
+    Tags help you organize emails in your PostgreSQL logs and Brevo analytics.
+  </Accordion>
+
+  <Accordion title="Implement retry logic">
+    Network issues can cause temporary failures. Implement exponential backoff retry logic for production use.
+  </Accordion>
+
+  <Accordion title="Monitor your quota">
+    Use the [Test Connection endpoint](/api-reference/test-connection) to check your remaining daily quota.
+  </Accordion>
+</AccordionGroup>
+
+## See Also
+
+- [Test Connection](/api-reference/test-connection) - Check Brevo connection and quota
+- [Webhooks](/api-reference/webhooks) - Track email delivery status
+- [Examples](/examples) - Complete workflow examples
+- [Error Codes](/errors) - Full list of error codes

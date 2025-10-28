@@ -1,0 +1,544 @@
+---
+title: 'Examples'
+description: 'Complete code examples and workflows for common use cases'
+---
+
+## User Onboarding Flow
+
+Complete workflow for welcoming new users with follow-up emails.
+
+<CodeGroup>
+
+```javascript Node.js
+const axios = require('axios');
+
+class EmailService {
+  constructor(baseURL = 'http://localhost:3001') {
+    this.client = axios.create({ baseURL });
+  }
+
+  async sendWelcomeEmail(user) {
+    try {
+      const response = await this.client.post('/api/send-email', {
+        to: {
+          email: user.email,
+          name: user.name
+        },
+        subject: `Welcome to Our Platform, ${user.name}!`,
+        body_html: `
+          <h1>Welcome, ${user.name}!</h1>
+          <p>We're thrilled to have you on board.</p>
+          <p>Here's what you can do next:</p>
+          <ul>
+            <li>Complete your profile</li>
+            <li>Explore our features</li>
+            <li>Join our community</li>
+          </ul>
+          <a href="https://example.com/get-started" style="background: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Get Started</a>
+        `,
+        tags: ['welcome', 'onboarding']
+      });
+
+      console.log(`✅ Welcome email sent: ${response.data.message_id}`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to send welcome email:', error.message);
+      throw error;
+    }
+  }
+
+  async sendFollowUpEmail(user, daysAfterSignup) {
+    const response = await this.client.post('/api/send-email', {
+      to: { email: user.email, name: user.name },
+      subject: 'How are you finding our platform?',
+      body_html: `
+        <h2>Hi ${user.name},</h2>
+        <p>It's been ${daysAfterSignup} days since you joined. We'd love to hear your feedback!</p>
+        <p><a href="https://example.com/feedback">Share Your Feedback</a></p>
+      `,
+      tags: ['follow-up', 'engagement']
+    });
+
+    return response.data;
+  }
+}
+
+// Usage
+const emailService = new EmailService();
+
+// Send immediately after signup
+await emailService.sendWelcomeEmail({
+  email: 'newuser@example.com',
+  name: 'John Doe'
+});
+
+// Schedule follow-up (use a job queue like Bull)
+setTimeout(async () => {
+  await emailService.sendFollowUpEmail(
+    { email: 'newuser@example.com', name: 'John Doe' },
+    3
+  );
+}, 3 * 24 * 60 * 60 * 1000); // 3 days
+```
+
+```python Python
+import requests
+from typing import Dict
+import time
+
+class EmailService:
+    def __init__(self, base_url='http://localhost:3001'):
+        self.base_url = base_url
+
+    def send_welcome_email(self, user: Dict) -> Dict:
+        try:
+            response = requests.post(f'{self.base_url}/api/send-email', json={
+                'to': {
+                    'email': user['email'],
+                    'name': user['name']
+                },
+                'subject': f"Welcome to Our Platform, {user['name']}!",
+                'body_html': f"""
+                    <h1>Welcome, {user['name']}!</h1>
+                    <p>We're thrilled to have you on board.</p>
+                    <p>Here's what you can do next:</p>
+                    <ul>
+                        <li>Complete your profile</li>
+                        <li>Explore our features</li>
+                        <li>Join our community</li>
+                    </ul>
+                    <a href="https://example.com/get-started">Get Started</a>
+                """,
+                'tags': ['welcome', 'onboarding']
+            })
+
+            data = response.json()
+            print(f"✅ Welcome email sent: {data['message_id']}")
+            return data
+        except Exception as e:
+            print(f"Failed to send welcome email: {e}")
+            raise
+
+    def send_follow_up_email(self, user: Dict, days_after_signup: int) -> Dict:
+        response = requests.post(f'{self.base_url}/api/send-email', json={
+            'to': {'email': user['email'], 'name': user['name']},
+            'subject': 'How are you finding our platform?',
+            'body_html': f"""
+                <h2>Hi {user['name']},</h2>
+                <p>It's been {days_after_signup} days since you joined. We'd love to hear your feedback!</p>
+                <p><a href="https://example.com/feedback">Share Your Feedback</a></p>
+            """,
+            'tags': ['follow-up', 'engagement']
+        })
+
+        return response.json()
+
+# Usage
+email_service = EmailService()
+
+# Send immediately after signup
+email_service.send_welcome_email({
+    'email': 'newuser@example.com',
+    'name': 'John Doe'
+})
+```
+
+</CodeGroup>
+
+## Password Reset Flow
+
+Secure password reset with token expiration.
+
+```javascript
+const crypto = require('crypto');
+
+async function sendPasswordResetEmail(email) {
+  // Generate reset token
+  const resetToken = crypto.randomBytes(32).toString('hex');
+  const expiresAt = Date.now() + 3600000; // 1 hour
+
+  // Store token in database
+  await db.passwordResets.create({
+    email,
+    token: resetToken,
+    expires_at: new Date(expiresAt)
+  });
+
+  // Send reset email
+  const resetLink = `https://example.com/reset-password?token=${resetToken}`;
+
+  const response = await axios.post('http://localhost:3001/api/send-email', {
+    to: { email },
+    subject: 'Password Reset Request',
+    body_html: `
+      <h2>Password Reset Request</h2>
+      <p>You requested to reset your password. Click the button below to continue:</p>
+      <a href="${resetLink}" style="display: inline-block; background: #007bff; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; margin: 20px 0;">
+        Reset Password
+      </a>
+      <p><small>This link expires in 1 hour.</small></p>
+      <p><small>If you didn't request this, please ignore this email.</small></p>
+    `,
+    tags: ['password-reset', 'security']
+  });
+
+  console.log(`Password reset email sent: ${response.data.message_id}`);
+  return response.data;
+}
+
+// Usage
+await sendPasswordResetEmail('user@example.com');
+```
+
+## Order Confirmation
+
+E-commerce order confirmation with dynamic content.
+
+```javascript
+async function sendOrderConfirmation(order) {
+  const itemsHTML = order.items.map(item => `
+    <tr>
+      <td>${item.name}</td>
+      <td>${item.quantity}</td>
+      <td>$${item.price.toFixed(2)}</td>
+    </tr>
+  `).join('');
+
+  const response = await axios.post('http://localhost:3001/api/send-email', {
+    to: {
+      email: order.customer.email,
+      name: order.customer.name
+    },
+    subject: `Order Confirmation #${order.id}`,
+    body_html: `
+      <h1>Thank You for Your Order!</h1>
+      <p>Hi ${order.customer.name},</p>
+      <p>Your order has been confirmed and will be shipped soon.</p>
+
+      <h2>Order Details</h2>
+      <p><strong>Order Number:</strong> ${order.id}</p>
+      <p><strong>Order Date:</strong> ${new Date(order.created_at).toLocaleDateString()}</p>
+
+      <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
+        <thead>
+          <tr style="background: #f5f5f5;">
+            <th style="padding: 10px; text-align: left;">Item</th>
+            <th style="padding: 10px; text-align: left;">Quantity</th>
+            <th style="padding: 10px; text-align: right;">Price</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${itemsHTML}
+        </tbody>
+        <tfoot>
+          <tr style="font-weight: bold;">
+            <td colspan="2" style="padding: 10px; text-align: right;">Total:</td>
+            <td style="padding: 10px; text-align: right;">$${order.total.toFixed(2)}</td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <h2>Shipping Address</h2>
+      <p>
+        ${order.shipping.street}<br>
+        ${order.shipping.city}, ${order.shipping.state} ${order.shipping.zip}
+      </p>
+
+      <p><a href="https://example.com/orders/${order.id}">Track Your Order</a></p>
+    `,
+    reply_to: 'orders@example.com',
+    tags: ['order', 'confirmation']
+  });
+
+  return response.data;
+}
+
+// Usage
+await sendOrderConfirmation({
+  id: 'ORD-12345',
+  customer: {
+    email: 'customer@example.com',
+    name: 'Jane Smith'
+  },
+  items: [
+    { name: 'Product A', quantity: 2, price: 29.99 },
+    { name: 'Product B', quantity: 1, price: 49.99 }
+  ],
+  total: 109.97,
+  shipping: {
+    street: '123 Main St',
+    city: 'San Francisco',
+    state: 'CA',
+    zip: '94102'
+  },
+  created_at: new Date()
+});
+```
+
+## Batch Email Sending
+
+Send emails to multiple recipients with rate limiting.
+
+```javascript
+async function sendBatchEmails(recipients, template) {
+  const results = [];
+  const BATCH_SIZE = 10; // Process 10 at a time
+  const DELAY_MS = 1000; // 1 second between batches
+
+  // Split into batches
+  for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
+    const batch = recipients.slice(i, i + BATCH_SIZE);
+
+    console.log(`Processing batch ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(recipients.length / BATCH_SIZE)}`);
+
+    // Send batch concurrently
+    const batchPromises = batch.map(async (recipient) => {
+      try {
+        const response = await axios.post('http://localhost:3001/api/send-email', {
+          to: {
+            email: recipient.email,
+            name: recipient.name
+          },
+          subject: template.subject,
+          body_html: template.body.replace('{{name}}', recipient.name),
+          tags: template.tags
+        });
+
+        return {
+          email: recipient.email,
+          success: true,
+          message_id: response.data.message_id
+        };
+      } catch (error) {
+        return {
+          email: recipient.email,
+          success: false,
+          error: error.message
+        };
+      }
+    });
+
+    const batchResults = await Promise.all(batchPromises);
+    results.push(...batchResults);
+
+    // Delay between batches (except for last batch)
+    if (i + BATCH_SIZE < recipients.length) {
+      await new Promise(resolve => setTimeout(resolve, DELAY_MS));
+    }
+  }
+
+  // Summary
+  const successful = results.filter(r => r.success).length;
+  const failed = results.filter(r => !r.success).length;
+
+  console.log(`\n📊 Summary:`);
+  console.log(`✅ Successful: ${successful}`);
+  console.log(`❌ Failed: ${failed}`);
+
+  return results;
+}
+
+// Usage
+const recipients = [
+  { email: 'user1@example.com', name: 'User 1' },
+  { email: 'user2@example.com', name: 'User 2' },
+  { email: 'user3@example.com', name: 'User 3' },
+  // ... more recipients
+];
+
+const template = {
+  subject: 'Important Announcement',
+  body: '<h1>Hello {{name}},</h1><p>We have an important update for you...</p>',
+  tags: ['announcement', 'bulk']
+};
+
+const results = await sendBatchEmails(recipients, template);
+```
+
+## Webhook Event Tracking
+
+Store and query webhook events for analytics.
+
+```javascript
+const express = require('express');
+const app = express();
+
+// In-memory store (use database in production)
+const emailEvents = new Map();
+
+// Webhook handler
+app.post('/webhooks/brevo', async (req, res) => {
+  const event = req.body;
+  const messageId = event['message-id'];
+
+  // Initialize events array for this message
+  if (!emailEvents.has(messageId)) {
+    emailEvents.set(messageId, []);
+  }
+
+  // Add event
+  emailEvents.get(messageId).push({
+    type: event.event,
+    email: event.email,
+    timestamp: new Date(event.ts_event * 1000),
+    link: event.link,
+    reason: event.reason
+  });
+
+  console.log(`📬 Event: ${event.event} for ${event.email}`);
+
+  res.json({ success: true });
+});
+
+// Query email status
+app.get('/email-status/:messageId', (req, res) => {
+  const events = emailEvents.get(req.params.messageId) || [];
+
+  const status = {
+    message_id: req.params.messageId,
+    sent: events.length > 0,
+    delivered: events.some(e => e.type === 'delivered'),
+    opened: events.some(e => e.type === 'opened'),
+    clicked: events.some(e => e.type === 'click'),
+    bounced: events.some(e => e.type.includes('bounce')),
+    events: events
+  };
+
+  res.json(status);
+});
+
+// Send and track
+async function sendAndTrackEmail(emailData) {
+  // Send email
+  const response = await axios.post('http://localhost:3001/api/send-email', emailData);
+  const messageId = response.data.message_id;
+
+  console.log(`📧 Email sent: ${messageId}`);
+
+  // Wait for delivery (polling - use webhooks in production)
+  let attempts = 0;
+  const maxAttempts = 30; // 30 seconds
+
+  while (attempts < maxAttempts) {
+    const statusResponse = await axios.get(`http://localhost:3001/email-status/${messageId}`);
+    const status = statusResponse.data;
+
+    if (status.delivered) {
+      console.log(`✅ Email delivered after ${attempts} seconds`);
+      return status;
+    }
+
+    if (status.bounced) {
+      console.log(`❌ Email bounced`);
+      return status;
+    }
+
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    attempts++;
+  }
+
+  console.log(`⏱️  Delivery status unknown after ${attempts} seconds`);
+  return await axios.get(`http://localhost:3001/email-status/${messageId}`).then(r => r.data);
+}
+
+// Usage
+const status = await sendAndTrackEmail({
+  to: { email: 'user@example.com' },
+  subject: 'Test Email',
+  body_html: '<p>This is a test</p>'
+});
+
+console.log(status);
+```
+
+## Error Handling & Retry
+
+Production-ready error handling with exponential backoff.
+
+```javascript
+class MailFortClient {
+  constructor(baseURL = 'http://localhost:3001') {
+    this.baseURL = baseURL;
+  }
+
+  async sendEmailWithRetry(emailData, options = {}) {
+    const {
+      maxRetries = 3,
+      initialDelay = 1000,
+      maxDelay = 10000,
+      timeout = 30000
+    } = options;
+
+    let lastError;
+
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        const response = await axios.post(
+          `${this.baseURL}/api/send-email`,
+          emailData,
+          { timeout }
+        );
+
+        if (response.data.success) {
+          if (attempt > 1) {
+            console.log(`✅ Succeeded on attempt ${attempt}`);
+          }
+          return response.data;
+        }
+
+        // Handle API-level errors
+        const errorCode = response.data.error?.code;
+
+        // Don't retry these errors
+        if (['invalid_email', 'quota_exceeded', 'invalid_api_key'].includes(errorCode)) {
+          throw new Error(`Non-retryable error: ${response.data.error.message}`);
+        }
+
+        lastError = new Error(response.data.error.message);
+
+      } catch (error) {
+        lastError = error;
+
+        // Don't retry client errors (4xx except 429)
+        if (error.response?.status >= 400 && error.response?.status < 500 && error.response?.status !== 429) {
+          throw error;
+        }
+
+        if (attempt < maxRetries) {
+          const delay = Math.min(initialDelay * Math.pow(2, attempt - 1), maxDelay);
+          console.log(`⚠️  Attempt ${attempt} failed, retrying in ${delay}ms...`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
+      }
+    }
+
+    throw new Error(`Failed after ${maxRetries} attempts: ${lastError.message}`);
+  }
+}
+
+// Usage
+const client = new MailFortClient();
+
+try {
+  const result = await client.sendEmailWithRetry({
+    to: { email: 'user@example.com' },
+    subject: 'Important Email',
+    body_html: '<p>This email will be retried if it fails</p>'
+  }, {
+    maxRetries: 5,
+    initialDelay: 1000,
+    maxDelay: 30000
+  });
+
+  console.log('Email sent successfully:', result.message_id);
+} catch (error) {
+  console.error('Failed to send email:', error.message);
+  // Alert ops team, log to monitoring system, etc.
+}
+```
+
+## See Also
+
+- [Send Email API](/api-reference/send-email) - Complete API reference
+- [Webhooks](/api-reference/webhooks) - Webhook documentation
+- [Error Codes](/errors) - Error handling guide

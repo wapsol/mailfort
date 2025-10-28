@@ -1,0 +1,12 @@
+# Core plugins
+tls
+# Authentication
+auth/flat_file
+# Queue
+queue/smtp_forward
+# Anti-spam
+rspamd
+# Anti-virus
+clamd
+# Logging
+log_reader

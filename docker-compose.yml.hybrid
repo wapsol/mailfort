@@ -1,0 +1,189 @@
+# MailFort - Hybrid Docker Compose Setup
+# Single application container + separate database services
+
+services:
+  # ===========================================================================
+  # 1. Unified Application Container (API, Worker, Admin, Tenant)
+  # ===========================================================================
+  mailfort-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    container_name: mailfort-app
+    ports:
+      - "3001:3001"  # API
+      - "8081:8081"  # Admin UI
+      - "8082:8082"  # Tenant UI
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+      # PostgreSQL
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-mailfort_password}@postgres:5432/mailfort
+      # Redis
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-mailfort_redis_password}@redis:6379
+      # MinIO
+      - MINIO_ENDPOINT=minio
+      - MINIO_PORT=9000
+      - MINIO_USE_SSL=false
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_BUCKET=mailfort-mailboxes
+      # Meilisearch
+      - MEILISEARCH_URL=http://meilisearch:7700
+      - MEILISEARCH_KEY=${MEILI_MASTER_KEY:-masterKey}
+      # JWT
+      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-in-production}
+      - JWT_EXPIRES_IN=24h
+    env_file:
+      - .env
+    volumes:
+      - ./api:/app/api
+      - ./worker:/app/worker
+      - ./logs:/app/logs
+    depends_on:
+      - postgres
+      - redis
+      - minio
+      - meilisearch
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================================================
+  # 2. PostgreSQL (Combined metadata + billing with TimescaleDB extension)
+  # ===========================================================================
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    container_name: mailfort-db
+    environment:
+      - POSTGRES_DB=mailfort
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-mailfort_password}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/postgres/init.sql:/docker-entrypoint-initdb.d/001_init.sql
+      - ./database/postgres/schema.sql:/docker-entrypoint-initdb.d/002_schema.sql
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================================================
+  # 3. Redis (Cache, Queue, Rate Limiting)
+  # ===========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: mailfort-redis
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-mailfort_redis_password}
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "--no-auth-warning", "-a", "${REDIS_PASSWORD:-mailfort_redis_password}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ===========================================================================
+  # 4. MinIO (S3-Compatible Object Storage)
+  # ===========================================================================
+  minio:
+    image: minio/minio:latest
+    container_name: mailfort-storage
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY:-minioadmin}
+    ports:
+      - "9000:9000"  # S3 API
+      - "9001:9001"  # Web Console
+    volumes:
+      - minio_data:/data
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # MinIO bucket initialization
+  minio-init:
+    image: minio/mc:latest
+    container_name: mailfort-minio-init
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      sleep 10;
+      mc alias set local http://minio:9000 ${MINIO_ACCESS_KEY:-minioadmin} ${MINIO_SECRET_KEY:-minioadmin};
+      mc mb local/mailfort-mailboxes --ignore-existing;
+      mc mb local/mailfort-attachments --ignore-existing;
+      mc mb local/mailfort-backups --ignore-existing;
+      mc policy set private local/mailfort-mailboxes;
+      mc policy set private local/mailfort-attachments;
+      mc policy set private local/mailfort-backups;
+      echo 'MinIO buckets initialized';
+      exit 0;
+      "
+    networks:
+      - mailfort-network
+
+  # ===========================================================================
+  # 5. Meilisearch (Full-Text Search)
+  # ===========================================================================
+  meilisearch:
+    image: getmeili/meilisearch:v1.6
+    container_name: mailfort-search
+    environment:
+      - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:-masterKey}
+      - MEILI_ENV=development
+      - MEILI_HTTP_ADDR=0.0.0.0:7700
+    ports:
+      - "7700:7700"
+    volumes:
+      - meilisearch_data:/meili_data
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7700/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+# =============================================================================
+# VOLUMES
+# =============================================================================
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  minio_data:
+    driver: local
+  meilisearch_data:
+    driver: local
+
+# =============================================================================
+# NETWORKS
+# =============================================================================
+networks:
+  mailfort-network:
+    driver: bridge

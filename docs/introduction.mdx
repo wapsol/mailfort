@@ -1,0 +1,84 @@
+---
+title: 'Introduction'
+description: 'Welcome to MailFort - a simple, reliable mail-sending service'
+---
+
+## What is MailFort?
+
+MailFort is a lightweight, Docker-based mail-sending API service that forwards emails through [Brevo](https://www.brevo.com) (formerly Sendinblue). It provides a simple REST API for your applications to send transactional emails without managing complex email infrastructure.
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Simple REST API" icon="code">
+    Clean, easy-to-use API endpoints for sending emails from any application
+  </Card>
+  <Card title="Reliable Delivery" icon="check">
+    Powered by Brevo's proven email infrastructure with delivery tracking
+  </Card>
+  <Card title="Email Tracking" icon="chart-line">
+    PostgreSQL database logs all emails with delivery status and webhook events
+  </Card>
+  <Card title="Docker-Ready" icon="docker">
+    Fully containerized with Docker Compose - deploy anywhere in minutes
+  </Card>
+</CardGroup>
+
+## Architecture
+
+MailFort uses a simple 3-container architecture:
+
+```mermaid
+graph LR
+    A[Your App] -->|HTTP| B[MailFort API]
+    B -->|Forward| C[Brevo]
+    C -->|Deliver| D[Recipients]
+    B -->|Log| E[PostgreSQL]
+    B -->|Queue| F[Redis]
+    C -->|Webhooks| B
+```
+
+### Components
+
+- **MailFort API**: Node.js/Express/TypeScript service with Brevo SDK
+- **PostgreSQL**: Stores email logs and delivery tracking data
+- **Redis**: Message queue for reliable email delivery
+
+## Use Cases
+
+MailFort is perfect for:
+
+- **Transactional Emails**: Welcome emails, password resets, receipts
+- **Notifications**: Alerts, reminders, status updates
+- **Multi-tenant Applications**: Centralized email service for multiple apps
+- **Development & Testing**: Local email testing without production email services
+
+## Why MailFort?
+
+<AccordionGroup>
+  <Accordion title="Simple Integration">
+    One API endpoint to send emails. No complex SDKs or dependencies in your app code.
+  </Accordion>
+
+  <Accordion title="Cost-Effective">
+    Leverage Brevo's generous free tier (300 emails/day). Only pay when you scale.
+  </Accordion>
+
+  <Accordion title="Self-Hosted">
+    Run on your own infrastructure. Full control over your email data and logs.
+  </Accordion>
+
+  <Accordion title="Production-Ready">
+    Built with TypeScript, includes health checks, logging, and error handling.
+  </Accordion>
+</AccordionGroup>
+
+## Getting Started
+
+Ready to send your first email? Head over to the [Quickstart](/quickstart) guide to get MailFort running in under 5 minutes.
+
+## Need Help?
+
+- Check out our [API Reference](/api-reference/send-email) for detailed endpoint documentation
+- View [Examples](/examples) for common use cases and code samples
+- Review [Error Codes](/errors) if you encounter issues

@@ -1,0 +1,128 @@
+# Caddyfile - Automatic HTTPS for MailFort Platform
+#
+# For local development, add to /etc/hosts:
+#   127.0.0.1 api.mailfort.local mail.mailfort.local admin.mailfort.local tenant.mailfort.local track.mailfort.local
+#
+# For production, replace .local with your actual domain
+
+# ===========================================================================
+# API Gateway
+# ===========================================================================
+api.mailfort.local {
+	reverse_proxy mailfort-api:3001
+
+	# CORS headers
+	header {
+		Access-Control-Allow-Origin *
+		Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+		Access-Control-Allow-Headers "Authorization, Content-Type"
+	}
+
+	# Logging
+	log {
+		output file /var/log/caddy/api.log
+		format json
+	}
+}
+
+# ===========================================================================
+# Webmail Client
+# ===========================================================================
+mail.mailfort.local {
+	reverse_proxy mailfort-webmail:80
+
+	# Compression
+	encode gzip
+
+	# Security headers
+	header {
+		X-Frame-Options SAMEORIGIN
+		X-Content-Type-Options nosniff
+		X-XSS-Protection "1; mode=block"
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	# Logging
+	log {
+		output file /var/log/caddy/webmail.log
+		format json
+	}
+}
+
+# ===========================================================================
+# Admin Portal
+# ===========================================================================
+admin.mailfort.local {
+	reverse_proxy mailfort-admin:80
+
+	# Compression
+	encode gzip
+
+	# Security headers
+	header {
+		X-Frame-Options DENY
+		X-Content-Type-Options nosniff
+		X-XSS-Protection "1; mode=block"
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	# Logging
+	log {
+		output file /var/log/caddy/admin.log
+		format json
+	}
+}
+
+# ===========================================================================
+# Tenant Portal
+# ===========================================================================
+tenant.mailfort.local {
+	reverse_proxy mailfort-tenant:80
+
+	# Compression
+	encode gzip
+
+	# Security headers
+	header {
+		X-Frame-Options SAMEORIGIN
+		X-Content-Type-Options nosniff
+		X-XSS-Protection "1; mode=block"
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	# Logging
+	log {
+		output file /var/log/caddy/tenant.log
+		format json
+	}
+}
+
+# ===========================================================================
+# Email Tracking (opens/clicks)
+# ===========================================================================
+track.mailfort.local {
+	reverse_proxy mailfort-api:3001
+
+	# Open tracking pixel route
+	handle /o/* {
+		reverse_proxy mailfort-api:3001
+	}
+
+	# Click tracking route
+	handle /c/* {
+		reverse_proxy mailfort-api:3001
+	}
+
+	# Logging (track every pixel load and click)
+	log {
+		output file /var/log/caddy/tracking.log
+		format json
+	}
+}
+
+# ===========================================================================
+# Default catch-all (redirect to webmail)
+# ===========================================================================
+:80 {
+	redir https://mail.mailfort.local{uri} permanent
+}

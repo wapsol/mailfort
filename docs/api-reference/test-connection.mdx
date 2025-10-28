@@ -1,0 +1,186 @@
+---
+title: 'Test Connection'
+api: 'GET /api/test-connection'
+description: 'Verify Brevo API connection and check quota'
+---
+
+## Endpoint
+
+```
+GET http://localhost:3001/api/test-connection
+```
+
+## Description
+
+Test your Brevo API key and retrieve account information including daily email quota and usage.
+
+## Response
+
+<ResponseField name="success" type="boolean">
+  Whether the connection test was successful
+</ResponseField>
+
+<ResponseField name="provider" type="string">
+  Email provider name (always "brevo")
+</ResponseField>
+
+<ResponseField name="account_email" type="string">
+  Email address associated with your Brevo account
+</ResponseField>
+
+<ResponseField name="daily_quota" type="number">
+  Total daily email sending limit
+</ResponseField>
+
+<ResponseField name="daily_used" type="number">
+  Number of emails sent today
+</ResponseField>
+
+<ResponseField name="daily_remaining" type="number">
+  Remaining emails you can send today
+</ResponseField>
+
+<ResponseField name="error" type="string">
+  Error message (only if `success` is `false`)
+</ResponseField>
+
+## Examples
+
+<CodeGroup>
+
+```bash cURL
+curl http://localhost:3001/api/test-connection
+```
+
+```javascript Node.js
+const axios = require('axios');
+
+async function testConnection() {
+  try {
+    const response = await axios.get('http://localhost:3001/api/test-connection');
+    const data = response.data;
+
+    if (data.success) {
+      console.log(`✅ Connected to Brevo`);
+      console.log(`📧 Account: ${data.account_email}`);
+      console.log(`📊 Quota: ${data.daily_remaining}/${data.daily_quota} remaining`);
+    } else {
+      console.error('❌ Connection failed:', data.error);
+    }
+  } catch (error) {
+    console.error('Request failed:', error.message);
+  }
+}
+
+testConnection();
+```
+
+```python Python
+import requests
+
+def test_connection():
+    try:
+        response = requests.get('http://localhost:3001/api/test-connection')
+        data = response.json()
+
+        if data['success']:
+            print(f"✅ Connected to Brevo")
+            print(f"📧 Account: {data['account_email']}")
+            print(f"📊 Quota: {data['daily_remaining']}/{data['daily_quota']} remaining")
+        else:
+            print(f"❌ Connection failed: {data['error']}")
+    except requests.exceptions.RequestException as e:
+        print(f"Request failed: {e}")
+
+test_connection()
+```
+
+```php PHP
+<?php
+$response = file_get_contents('http://localhost:3001/api/test-connection');
+$data = json_decode($response, true);
+
+if ($data['success']) {
+    echo "✅ Connected to Brevo\n";
+    echo "📧 Account: " . $data['account_email'] . "\n";
+    echo "📊 Quota: " . $data['daily_remaining'] . "/" . $data['daily_quota'] . " remaining\n";
+} else {
+    echo "❌ Connection failed: " . $data['error'] . "\n";
+}
+?>
+```
+
+</CodeGroup>
+
+## Response Examples
+
+### Success Response
+
+```json
+{
+  "success": true,
+  "provider": "brevo",
+  "account_email": "your-account@example.com",
+  "daily_quota": 300,
+  "daily_used": 47,
+  "daily_remaining": 253
+}
+```
+
+### Error Response
+
+```json
+{
+  "success": false,
+  "provider": "brevo",
+  "error": "Invalid API key"
+}
+```
+
+## Use Cases
+
+### Startup Health Check
+
+Run this on application startup to verify configuration:
+
+```javascript
+async function startupCheck() {
+  const response = await axios.get('http://localhost:3001/api/test-connection');
+
+  if (!response.data.success) {
+    throw new Error('MailFort is not properly configured');
+  }
+
+  if (response.data.daily_remaining < 10) {
+    console.warn('⚠️  Low email quota remaining!');
+  }
+
+  console.log('✅ MailFort ready to send emails');
+}
+```
+
+### Quota Monitoring
+
+Check quota before sending emails:
+
+```javascript
+async function sendEmailIfQuotaAvailable(emailData) {
+  const { data } = await axios.get('http://localhost:3001/api/test-connection');
+
+  if (data.daily_remaining === 0) {
+    throw new Error('Daily email quota exhausted');
+  }
+
+  if (data.daily_remaining < 10) {
+    console.warn(`Only ${data.daily_remaining} emails remaining today`);
+  }
+
+  return await sendEmail(emailData);
+}
+```
+
+## See Also
+
+- [Send Email](/api-reference/send-email) - Send emails through MailFort
+- [Quickstart](/quickstart) - Initial setup guide
+- [Errors](/errors) - Troubleshooting connection issues

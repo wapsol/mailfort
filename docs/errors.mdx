@@ -1,0 +1,395 @@
+---
+title: 'Error Codes'
+description: 'Complete guide to MailFort error codes and troubleshooting'
+---
+
+## Error Response Format
+
+All API errors return a consistent format:
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "error_code",
+    "message": "Human-readable error description"
+  },
+  "status": "failed"
+}
+```
+
+## HTTP Status Codes
+
+| Status Code | Meaning | When It Occurs |
+|-------------|---------|----------------|
+| **200** | Success | Request completed successfully |
+| **400** | Bad Request | Invalid or missing parameters |
+| **401** | Unauthorized | Invalid or missing API key |
+| **429** | Too Many Requests | Rate limit exceeded |
+| **500** | Internal Server Error | Server-side error occurred |
+| **503** | Service Unavailable | Service temporarily down |
+
+## Common Error Codes
+
+### Validation Errors
+
+<AccordionGroup>
+  <Accordion title="invalid_email">
+    **Code**: `invalid_email`
+
+    **Message**: "Invalid recipient email address"
+
+    **Cause**: The `to.email` field contains an invalid email format
+
+    **Solution**:
+    ```javascript
+    // ❌ Invalid
+    { to: { email: 'notanemail' } }
+
+    // ✅ Valid
+    { to: { email: 'user@example.com' } }
+    ```
+
+    **Don't retry** - Fix the email address first
+  </Accordion>
+
+  <Accordion title="missing_required_field">
+    **Code**: `missing_required_field`
+
+    **Message**: "Missing required field: [field_name]"
+
+    **Cause**: Required parameter missing from request
+
+    **Solution**: Include all required fields:
+    - `to.email` (required)
+    - `subject` (required)
+    - `body_html` OR `template_id` (at least one required)
+
+    ```javascript
+    // ❌ Missing subject
+    {
+      to: { email: 'user@example.com' }
+      // Missing subject and body_html
+    }
+
+    // ✅ Complete
+    {
+      to: { email: 'user@example.com' },
+      subject: 'Hello',
+      body_html: '<p>Hello world</p>'
+    }
+    ```
+
+    **Don't retry** - Add missing fields first
+  </Accordion>
+
+  <Accordion title="invalid_template_id">
+    **Code**: `invalid_template_id`
+
+    **Message**: "Template ID not found or invalid"
+
+    **Cause**: Specified `template_id` doesn't exist in your Brevo account
+
+    **Solution**:
+    - Verify template exists in [Brevo Templates](https://app.brevo.com/camp/template/listing)
+    - Check template ID is a number (Brevo uses numeric IDs)
+    - Ensure template is active
+
+    **Don't retry** - Fix template ID first
+  </Accordion>
+</AccordionGroup>
+
+### Authentication & Authorization Errors
+
+<AccordionGroup>
+  <Accordion title="invalid_api_key">
+    **Code**: `invalid_api_key` or `AUTH_ERROR`
+
+    **Message**: "Invalid or missing Brevo API key"
+
+    **Cause**: `BREVO_API_KEY` environment variable is invalid or not set
+
+    **Solution**:
+    1. Check your `.env` file contains correct key
+    2. Verify API key at [Brevo API Keys](https://app.brevo.com/settings/keys/api)
+    3. Restart Docker containers after updating:
+       ```bash
+       docker-compose restart mailfort-api
+       ```
+
+    **Don't retry** - Fix API key first
+  </Accordion>
+
+  <Accordion title="unauthorized_sender">
+    **Code**: `unauthorized_sender`
+
+    **Message**: "Sender email not verified"
+
+    **Cause**: Custom `from.email` domain not verified in Brevo
+
+    **Solution**:
+    - Use default sender (don't specify `from` field)
+    - Or verify your domain in [Brevo Senders](https://app.brevo.com/senders/list)
+
+    **Don't retry** - Verify domain or use default sender
+  </Accordion>
+</AccordionGroup>
+
+### Quota & Rate Limiting
+
+<AccordionGroup>
+  <Accordion title="quota_exceeded">
+    **Code**: `quota_exceeded`
+
+    **Message**: "Daily email quota exceeded"
+
+    **Cause**: You've reached your Brevo daily sending limit
+
+    **Solution**:
+    - Wait until tomorrow (quotas reset at midnight UTC)
+    - Upgrade your Brevo plan for higher limits
+    - Check quota with [`/api/test-connection`](/api-reference/test-connection)
+
+    **Don't retry** - Wait or upgrade plan
+  </Accordion>
+
+  <Accordion title="rate_limit_error">
+    **Code**: `rate_limit_error` or `RATE_LIMIT_ERROR`
+
+    **Message**: "Too many requests"
+
+    **Cause**: Sending too many emails too quickly
+
+    **Brevo Limits**:
+    - Free plan: ~10 emails/second
+    - Paid plans: Higher limits
+
+    **Solution**:
+    Implement rate limiting:
+    ```javascript
+    async function sendWithRateLimit(emails) {
+      for (const email of emails) {
+        await sendEmail(email);
+        await new Promise(r => setTimeout(r, 100)); // 100ms delay
+      }
+    }
+    ```
+
+    **Retry** - Use exponential backoff
+  </Accordion>
+</AccordionGroup>
+
+### Network & Connection Errors
+
+<AccordionGroup>
+  <Accordion title="CONNECTION_ERROR">
+    **Code**: `CONNECTION_ERROR`
+
+    **Message**: "Failed to connect to Brevo"
+
+    **Cause**: Network issue or Brevo API temporarily unavailable
+
+    **Solution**:
+    1. Check internet connectivity
+    2. Verify Brevo status: [status.brevo.com](https://status.brevo.com)
+    3. Check Docker network: `docker-compose ps`
+
+    **Retry** - Yes, with exponential backoff
+  </Accordion>
+
+  <Accordion title="timeout">
+    **Code**: `timeout` or `ETIMEDOUT`
+
+    **Message**: "Request timeout"
+
+    **Cause**: Request took too long (>30 seconds)
+
+    **Solution**:
+    - Check network latency
+    - Ensure Brevo API is responsive
+    - Increase client timeout if needed
+
+    **Retry** - Yes, with backoff
+  </Accordion>
+</AccordionGroup>
+
+### Provider-Specific Errors
+
+<AccordionGroup>
+  <Accordion title="UNKNOWN_ERROR">
+    **Code**: `UNKNOWN_ERROR`
+
+    **Message**: Various
+
+    **Cause**: Unexpected error from Brevo
+
+    **Solution**:
+    1. Check MailFort logs:
+       ```bash
+       docker-compose logs -f mailfort-api
+       ```
+    2. Check Brevo account for issues
+    3. Contact Brevo support if persistent
+
+    **Retry** - Maybe, depends on the specific error
+  </Accordion>
+
+  <Accordion title="NOT_INITIALIZED">
+    **Code**: `NOT_INITIALIZED`
+
+    **Message**: "Provider not initialized"
+
+    **Cause**: MailFort couldn't connect to Brevo on startup
+
+    **Solution**:
+    1. Check `BREVO_API_KEY` in `.env`
+    2. Restart services:
+       ```bash
+       docker-compose restart
+       ```
+    3. Check logs for initialization errors
+
+    **Don't retry** - Fix configuration first
+  </Accordion>
+</AccordionGroup>
+
+## Troubleshooting Guide
+
+### Email Not Sending
+
+<Steps>
+  <Step title="Check API Key">
+    ```bash
+    curl http://localhost:3001/api/test-connection
+    ```
+
+    Should return `success: true`
+  </Step>
+
+  <Step title="Check Logs">
+    ```bash
+    docker-compose logs -f mailfort-api
+    ```
+
+    Look for error messages
+  </Step>
+
+  <Step title="Verify Sender Email">
+    If using custom `from.email`, verify domain in Brevo
+  </Step>
+
+  <Step title="Check Quota">
+    Test connection endpoint shows remaining quota:
+    ```bash
+    curl http://localhost:3001/api/test-connection
+    ```
+  </Step>
+</Steps>
+
+### Emails Bouncing
+
+**Hard Bounces** (Permanent Failures):
+- Invalid email address
+- Domain doesn't exist
+- Mailbox doesn't exist
+
+**Action**: Remove from your mailing list
+
+**Soft Bounces** (Temporary Failures):
+- Mailbox full
+- Server temporarily unavailable
+- Message too large
+
+**Action**: Retry later (up to 3 attempts over 24 hours)
+
+### Webhooks Not Working
+
+<Steps>
+  <Step title="Check URL is Public">
+    Webhook URL must be publicly accessible (use ngrok for local testing)
+  </Step>
+
+  <Step title="Verify Configuration in Brevo">
+    Check [Brevo Webhooks Settings](https://app.brevo.com/settings/webhooks)
+  </Step>
+
+  <Step title="Check Webhook Logs">
+    ```bash
+    docker-compose logs -f mailfort-api | grep webhook
+    ```
+  </Step>
+
+  <Step title="Test with cURL">
+    Send a test webhook:
+    ```bash
+    curl -X POST http://your-domain.com/api/webhooks/brevo \
+      -H "Content-Type: application/json" \
+      -d '{"event":"delivered","email":"test@example.com","message-id":"123"}'
+    ```
+  </Step>
+</Steps>
+
+## Retry Best Practices
+
+### When to Retry
+
+✅ **Do retry**:
+- Network errors (`CONNECTION_ERROR`, `ETIMEDOUT`)
+- Rate limit errors (`rate_limit_error`, HTTP 429)
+- Server errors (HTTP 500, 503)
+- Brevo temporary unavailability
+
+❌ **Don't retry**:
+- Invalid email address (`invalid_email`)
+- Missing required fields
+- Invalid API key (`invalid_api_key`)
+- Quota exceeded (`quota_exceeded`)
+- Unauthorized sender
+
+### Exponential Backoff Pattern
+
+```javascript
+async function sendWithExponentialBackoff(emailData, maxRetries = 3) {
+  const delays = [1000, 2000, 4000, 8000, 16000]; // ms
+
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      return await sendEmail(emailData);
+    } catch (error) {
+      const errorCode = error.response?.data?.error?.code;
+
+      // Don't retry these
+      if (['invalid_email', 'quota_exceeded', 'invalid_api_key'].includes(errorCode)) {
+        throw error;
+      }
+
+      // Last attempt - throw error
+      if (attempt === maxRetries - 1) {
+        throw error;
+      }
+
+      // Wait before retry
+      const delay = delays[attempt] || delays[delays.length - 1];
+      console.log(`Retrying in ${delay}ms...`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+}
+```
+
+## Getting Help
+
+If you're still experiencing issues:
+
+1. **Check Logs**: `docker-compose logs -f mailfort-api`
+2. **Test Connection**: `curl http://localhost:3001/api/test-connection`
+3. **Verify Configuration**: Review `.env` file
+4. **Check Brevo Status**: [status.brevo.com](https://status.brevo.com)
+5. **Review Examples**: [Complete examples](/examples)
+
+## See Also
+
+- [Send Email API](/api-reference/send-email) - API documentation
+- [Test Connection](/api-reference/test-connection) - Verify setup
+- [Examples](/examples) - Working code examples
+- [Quickstart](/quickstart) - Initial setup guide

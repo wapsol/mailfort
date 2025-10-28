@@ -1,0 +1,411 @@
+---
+title: 'Webhooks'
+api: 'POST /api/webhooks/brevo'
+description: 'Receive delivery status updates from Brevo'
+---
+
+## Overview
+
+Webhooks allow you to receive real-time notifications when email events occur (delivered, opened, clicked, bounced, etc.). MailFort processes these events and stores them in PostgreSQL for tracking.
+
+## Endpoint
+
+```
+POST http://your-domain.com/api/webhooks/brevo
+```
+
+<Note>
+  This endpoint must be publicly accessible for Brevo to send webhooks. For local development, use a tunneling service like [ngrok](https://ngrok.com).
+</Note>
+
+## Setup in Brevo
+
+<Steps>
+  <Step title="Navigate to Brevo Webhooks">
+    Go to [Brevo Webhooks Settings](https://app.brevo.com/settings/webhooks)
+  </Step>
+
+  <Step title="Add Webhook URL">
+    Enter your MailFort webhook URL:
+    ```
+    https://your-domain.com/api/webhooks/brevo
+    ```
+  </Step>
+
+  <Step title="Select Events">
+    Choose which events to receive:
+    - ✉️ **delivered** - Email successfully delivered
+    - 📧 **opened** - Recipient opened the email
+    - 🖱️ **click** - Recipient clicked a link
+    - ⚠️ **hard_bounce** - Permanent delivery failure
+    - ⚠️ **soft_bounce** - Temporary delivery failure
+    - 🚫 **spam** - Marked as spam
+    - 👋 **unsubscribed** - Recipient unsubscribed
+  </Step>
+
+  <Step title="Save Configuration">
+    Brevo will send a test webhook to verify the URL is reachable
+  </Step>
+</Steps>
+
+## Webhook Payload
+
+Brevo sends webhook events with the following structure:
+
+```json
+{
+  "event": "delivered",
+  "email": "user@example.com",
+  "message-id": "<202510271820.12345@smtp-relay.brevo.com>",
+  "ts_event": 1698422400,
+  "subject": "Welcome Email",
+  "tag": "welcome",
+  "sending_ip": "185.41.28.109"
+}
+```
+
+## Event Types
+
+<ResponseField name="delivered" type="event">
+  Email was successfully delivered to the recipient's inbox
+</ResponseField>
+
+<ResponseField name="opened" type="event">
+  Recipient opened the email (requires tracking pixel)
+</ResponseField>
+
+<ResponseField name="click" type="event">
+  Recipient clicked a link in the email
+  <Expandable title="Additional fields">
+    - `link`: The URL that was clicked
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="hard_bounce" type="event">
+  Permanent delivery failure (invalid email, domain doesn't exist)
+  <Expandable title="Additional fields">
+    - `reason`: Bounce reason (e.g., "Invalid domain")
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="soft_bounce" type="event">
+  Temporary delivery failure (mailbox full, server temporarily unavailable)
+  <Expandable title="Additional fields">
+    - `reason`: Bounce reason
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="spam" type="event">
+  Recipient marked email as spam
+</ResponseField>
+
+<ResponseField name="unsubscribed" type="event">
+  Recipient clicked unsubscribe link
+</ResponseField>
+
+## Handling Webhooks
+
+### Node.js Example
+
+```javascript
+const express = require('express');
+const axios = require('axios');
+
+const app = express();
+app.use(express.json());
+
+// Webhook handler
+app.post('/webhooks/brevo', async (req, res) => {
+  const event = req.body;
+
+  console.log(`📬 Webhook received: ${event.event} for ${event.email}`);
+
+  // Process different event types
+  switch (event.event) {
+    case 'delivered':
+      await handleDelivered(event);
+      break;
+
+    case 'opened':
+      await handleOpened(event);
+      break;
+
+    case 'click':
+      await handleClicked(event);
+      break;
+
+    case 'hard_bounce':
+    case 'soft_bounce':
+      await handleBounce(event);
+      break;
+
+    case 'spam':
+      await handleSpam(event);
+      break;
+
+    case 'unsubscribed':
+      await handleUnsubscribe(event);
+      break;
+
+    default:
+      console.log(`Unknown event type: ${event.event}`);
+  }
+
+  // Always respond with 200 to acknowledge receipt
+  res.status(200).json({ success: true });
+});
+
+async function handleDelivered(event) {
+  console.log(`✅ Email delivered to ${event.email}`);
+  // Update your database
+  // await db.updateEmailStatus(event['message-id'], 'delivered');
+}
+
+async function handleOpened(event) {
+  console.log(`👀 Email opened by ${event.email}`);
+  // Track engagement
+  // await analytics.trackOpen(event.email, event['message-id']);
+}
+
+async function handleClicked(event) {
+  console.log(`🖱️  Link clicked by ${event.email}: ${event.link}`);
+  // Track link clicks
+  // await analytics.trackClick(event.email, event.link);
+}
+
+async function handleBounce(event) {
+  console.log(`⚠️  Email bounced for ${event.email}: ${event.reason}`);
+
+  if (event.event === 'hard_bounce') {
+    // Remove from mailing list
+    // await db.markEmailInvalid(event.email);
+    console.log(`🚫 Marked ${event.email} as invalid`);
+  }
+}
+
+async function handleSpam(event) {
+  console.log(`🚨 Email marked as spam by ${event.email}`);
+  // Remove from list and review content
+  // await db.unsubscribe(event.email);
+}
+
+async function handleUnsubscribe(event) {
+  console.log(`👋 User unsubscribed: ${event.email}`);
+  // Update subscription status
+  // await db.unsubscribe(event.email);
+}
+
+app.listen(3001, () => {
+  console.log('Webhook server running on port 3001');
+});
+```
+
+### Python Example
+
+```python
+from flask import Flask, request, jsonify
+
+app = Flask(__name__)
+
+@app.route('/webhooks/brevo', methods=['POST'])
+def handle_webhook():
+    event = request.json
+
+    print(f"📬 Webhook received: {event['event']} for {event['email']}")
+
+    event_type = event['event']
+
+    if event_type == 'delivered':
+        handle_delivered(event)
+    elif event_type == 'opened':
+        handle_opened(event)
+    elif event_type == 'click':
+        handle_clicked(event)
+    elif event_type in ['hard_bounce', 'soft_bounce']:
+        handle_bounce(event)
+    elif event_type == 'spam':
+        handle_spam(event)
+    elif event_type == 'unsubscribed':
+        handle_unsubscribe(event)
+
+    return jsonify({'success': True}), 200
+
+def handle_delivered(event):
+    print(f"✅ Email delivered to {event['email']}")
+    # Update database
+
+def handle_opened(event):
+    print(f"👀 Email opened by {event['email']}")
+    # Track engagement
+
+def handle_clicked(event):
+    print(f"🖱️  Link clicked: {event.get('link')}")
+    # Track clicks
+
+def handle_bounce(event):
+    print(f"⚠️  Bounce: {event.get('reason')}")
+    if event['event'] == 'hard_bounce':
+        # Mark email as invalid
+        print(f"🚫 Marked {event['email']} as invalid")
+
+def handle_spam(event):
+    print(f"🚨 Marked as spam: {event['email']}")
+    # Unsubscribe user
+
+def handle_unsubscribe(event):
+    print(f"👋 Unsubscribed: {event['email']}")
+    # Update subscription status
+
+if __name__ == '__main__':
+    app.run(port=3001)
+```
+
+## Complete Workflow Example
+
+End-to-end example: Send email → Track delivery → Handle webhook
+
+```javascript
+const axios = require('axios');
+
+// Step 1: Send email
+async function sendWelcomeEmail(userEmail) {
+  const response = await axios.post('http://localhost:3001/api/send-email', {
+    to: { email: userEmail },
+    subject: 'Welcome!',
+    body_html: '<h1>Welcome to our platform!</h1>',
+    tags: ['welcome', 'onboarding']
+  });
+
+  console.log(`📧 Email sent: ${response.data.message_id}`);
+
+  return response.data.message_id;
+}
+
+// Step 2: Webhook handler receives events
+app.post('/webhooks/brevo', async (req, res) => {
+  const event = req.body;
+  const messageId = event['message-id'];
+
+  // Store event in database
+  await db.webhookEvents.create({
+    message_id: messageId,
+    event_type: event.event,
+    email: event.email,
+    timestamp: new Date(event.ts_event * 1000),
+    data: event
+  });
+
+  // Update email log status
+  if (event.event === 'delivered') {
+    await db.emailLogs.update(
+      { delivered_at: new Date(), status: 'delivered' },
+      { where: { provider_message_id: messageId } }
+    );
+  }
+
+  // Trigger actions based on events
+  if (event.event === 'opened') {
+    await triggerFollowUpEmail(event.email);
+  }
+
+  if (event.event === 'hard_bounce') {
+    await markEmailInvalid(event.email);
+  }
+
+  res.json({ success: true });
+});
+
+// Step 3: Query email history
+async function getEmailStatus(messageId) {
+  const log = await db.emailLogs.findOne({
+    where: { provider_message_id: messageId },
+    include: [db.webhookEvents]
+  });
+
+  return {
+    sent_at: log.sent_at,
+    delivered_at: log.delivered_at,
+    opened_at: log.opened_at,
+    status: log.status,
+    events: log.webhookEvents
+  };
+}
+```
+
+## Security
+
+### Webhook Signature Verification
+
+MailFort automatically verifies webhook signatures if you set `BREVO_WEBHOOK_SECRET` in your environment:
+
+```env
+BREVO_WEBHOOK_SECRET=your_webhook_secret_from_brevo
+```
+
+The verification happens automatically in production mode. In development, signatures are logged but not enforced.
+
+### Best Practices
+
+<AccordionGroup>
+  <Accordion title="Always respond with 200 OK">
+    Respond quickly (within 5 seconds) to avoid Brevo retrying the webhook
+  </Accordion>
+
+  <Accordion title="Process webhooks asynchronously">
+    Queue webhook processing to keep response times fast
+  </Accordion>
+
+  <Accordion title="Handle duplicate webhooks">
+    Brevo may send the same webhook multiple times - use idempotency keys
+  </Accordion>
+
+  <Accordion title="Monitor webhook failures">
+    Set up alerts if webhook processing fails repeatedly
+  </Accordion>
+
+  <Accordion title="Store raw webhook data">
+    Keep the original webhook payload for debugging and auditing
+  </Accordion>
+</AccordionGroup>
+
+## Testing Webhooks Locally
+
+Use ngrok to expose your local server:
+
+```bash
+# Start ngrok
+ngrok http 3001
+
+# Copy the HTTPS URL (e.g., https://abc123.ngrok.io)
+# Configure in Brevo as: https://abc123.ngrok.io/api/webhooks/brevo
+```
+
+<Warning>
+  Remember to update the webhook URL in Brevo when deploying to production!
+</Warning>
+
+## Database Schema
+
+Webhooks are automatically stored in the `webhook_events` table:
+
+```sql
+CREATE TABLE webhook_events (
+    id UUID PRIMARY KEY,
+    email_log_id UUID REFERENCES email_logs(id),
+    provider VARCHAR(50),
+    provider_message_id VARCHAR(255),
+    event_type VARCHAR(50),
+    email VARCHAR(255),
+    timestamp TIMESTAMP,
+    link TEXT,
+    reason TEXT,
+    metadata JSONB,
+    created_at TIMESTAMP
+);
+```
+
+## See Also
+
+- [Send Email](/api-reference/send-email) - Send emails through MailFort
+- [Examples](/examples) - Complete workflow examples
+- [Errors](/errors) - Troubleshooting webhook issues

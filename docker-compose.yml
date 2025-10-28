@@ -1,0 +1,102 @@
+# MailFort - Minimal Mail Sending Service with Brevo Integration
+# Simple API for forwarding emails to Brevo (formerly Sendinblue)
+
+name: mailfort
+
+services:
+  # ===========================================================================
+  # 1. Mail API Service
+  # ===========================================================================
+  mailfort-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mailfort-api
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+      # PostgreSQL
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-mailfort_password}@postgres:5432/mailfort
+      # Redis
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-mailfort_redis_password}@redis:6379
+      # Brevo API
+      - BREVO_API_KEY=${BREVO_API_KEY}
+      - BREVO_SENDER_EMAIL=${BREVO_SENDER_EMAIL:-noreply@yourdomain.com}
+      - BREVO_SENDER_NAME=${BREVO_SENDER_NAME:-MailFort}
+    env_file:
+      - .env
+    volumes:
+      - ./logs:/logs
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================================================
+  # 2. PostgreSQL (Email tracking and logs)
+  # ===========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: mailfort-db
+    environment:
+      - POSTGRES_DB=mailfort
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-mailfort_password}
+    ports:
+      - "5436:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================================================
+  # 3. Redis (Queue for reliable email sending)
+  # ===========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: mailfort-redis
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-mailfort_redis_password}
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - mailfort-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "--no-auth-warning", "-a", "${REDIS_PASSWORD:-mailfort_redis_password}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+# =============================================================================
+# VOLUMES
+# =============================================================================
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+# =============================================================================
+# NETWORKS
+# =============================================================================
+networks:
+  mailfort-network:
+    driver: bridge
